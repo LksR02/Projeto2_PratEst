@@ -1,0 +1,14 @@
+# Cache dos downloads do SIM (regenerado por script_AA09.R)
+cache/
+# R / RStudio
+.Rhistory
+.RData
+.Rproj.user/
+# Quarto
+.quarto/
+/.quarto/
+dashboard/*_files/
+dashboard/dashboard.html
+*.log
+rsconnect/
+.claude/

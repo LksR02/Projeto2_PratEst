@@ -1,0 +1,624 @@
+---
+title: "Ocupantes de automóvel (CID-10 V40–V49): mortalidade no Brasil, 2000–2024"
+author: "Lucas Rodrigo de Moura Aragão"
+lang: pt-BR
+format:
+  dashboard:
+    theme: flatly
+    orientation: columns
+    expandable: true
+    scrolling: false
+    nav-buttons:
+      - icon: github
+        href: https://github.com/LksR02/Projeto2_PratEst
+server: shiny
+---
+
+```{r}
+#| context: setup
+#| include: false
+# ---- Pacotes ----
+library(shiny)
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(arrow)
+library(sf)
+library(ggspatial)
+library(scales)
+
+# ---- Dados (base da AA9 + malha do RJ salva localmente) ----
+base <- read_parquet("projeto_II.parquet")
+rj_shape <- readRDS("rj_municipios.rds")   # geobr 2020; Codigo_local com 6 dígitos
+
+FAIXAS <- c("<5 anos", "5 a 9 anos", "10 a 14 anos", "15 a 19 anos",
+            "20 a 24 anos", "25 a 29 anos", "30 a 34 anos", "35 a 39 anos",
+            "40 a 44 anos", "45 a 49 anos", "50 a 54 anos", "55 a 59 anos",
+            "60 a 64 anos", "65 a 69 anos", "70 a 74 anos", "75 a 79 anos",
+            "80 anos ou mais")
+REGIOES <- c("Norte", "Nordeste", "Sudeste", "Sul", "Centro-Oeste")
+UFS <- tibble::tribble(
+  ~Codigo_local, ~sigla,
+  11, "RO", 12, "AC", 13, "AM", 14, "RR", 15, "PA", 16, "AP", 17, "TO",
+  21, "MA", 22, "PI", 23, "CE", 24, "RN", 25, "PB", 26, "PE", 27, "AL",
+  28, "SE", 29, "BA", 31, "MG", 32, "ES", 33, "RJ", 35, "SP", 41, "PR",
+  42, "SC", 43, "RS", 50, "MS", 51, "MT", 52, "GO", 53, "DF"
+) |> mutate(Codigo_local = as.integer(Codigo_local),
+            Regiao = REGIOES[Codigo_local %/% 10])
+
+# Grupos etários agregados (taxa = soma de óbitos / soma de população)
+GRUPOS <- list(
+  "0 a 14 anos"     = FAIXAS[1:3],
+  "15 a 29 anos"    = FAIXAS[4:6],
+  "30 a 59 anos"    = FAIXAS[7:12],
+  "60 anos ou mais" = FAIXAS[13:17]
+)
+
+base <- base |>
+  mutate(
+    Sexo = factor(Sexo, levels = c("Masculino", "Feminino", "Total")),
+    Faixa_etaria = factor(Faixa_etaria, levels = c(FAIXAS, "Total")),
+    Nivel = case_when(Codigo_local == 0 ~ "Brasil",
+                      Codigo_local <= 5 ~ "Região",
+                      Codigo_local < 100 ~ "UF",
+                      TRUE ~ "Município RJ")
+  ) |>
+  left_join(UFS, by = "Codigo_local")
+
+nac <- base |> filter(Nivel != "Município RJ")   # Brasil, regiões e UFs
+mun <- base |> filter(Nivel == "Município RJ", Sexo == "Total")
+
+# Paletas fixas
+COR_SEXO <- c(Masculino = "#2C7FB8", Feminino = "#D95F0E", Total = "#4D4D4D")
+COR_LOCAL <- c(Brasil = "#000000", Norte = "#1B9E77", Nordeste = "#D95F02",
+               Sudeste = "#7570B3", Sul = "#E7298A", `Centro-Oeste` = "#66A61E")
+
+theme_set(theme_minimal(base_size = 13) +
+            theme(plot.title = element_text(face = "bold"),
+                  legend.position = "bottom",
+                  panel.grid.minor = element_blank()))
+
+# Formatação em português
+fn <- function(x, d = 0) format(round(x, d), nsmall = d, big.mark = ".",
+                                decimal.mark = ",", scientific = FALSE, trim = TRUE)
+pct <- function(x, d = 1) paste0(fn(100 * x, d), "%")
+
+# Taxa de um conjunto de linhas (soma/soma)
+taxa_agr <- function(df) sum(df$Obitos) / sum(df$Populacao) * 1e5
+
+# Filtra nac pela opção de faixa (faixa individual, grupo ou Total)
+filtrar_faixa <- function(df, faixa) {
+  if (faixa %in% names(GRUPOS)) {
+    df |> filter(Faixa_etaria %in% GRUPOS[[faixa]]) |>
+      group_by(Ano, Codigo_local, Nome_local, Nivel, sigla, Regiao, Sexo) |>
+      summarise(Obitos = sum(Obitos), Populacao = sum(Populacao), .groups = "drop") |>
+      mutate(Taxa = Obitos / Populacao * 1e5)
+  } else {
+    df |> filter(Faixa_etaria == faixa)
+  }
+}
+
+# ---- Números-chave usados nos textos (calculados da base) ----
+tt  <- nac |> filter(Sexo == "Total", Faixa_etaria == "Total")
+br  <- tt |> filter(Codigo_local == 0) |> arrange(Ano)
+k <- list()
+k$total     <- sum(br$Obitos)
+k$t2000     <- br$Taxa[br$Ano == 2000]
+k$t2024     <- br$Taxa[br$Ano == 2024]
+k$ob2000    <- br$Obitos[br$Ano == 2000]
+k$ob2024    <- br$Obitos[br$Ano == 2024]
+k$var       <- k$t2024 / k$t2000 - 1
+k$ano_pico  <- br$Ano[which.max(br$Taxa)]
+k$t_pico    <- max(br$Taxa)
+k$ob_pico   <- br$Obitos[which.max(br$Taxa)]
+pos         <- br |> filter(Ano > k$ano_pico)
+k$ano_min   <- pos$Ano[which.min(pos$Taxa)]
+k$t_min     <- min(pos$Taxa)
+k$var_pico_2024 <- k$t2024 / k$t_pico - 1
+
+sx <- nac |> filter(Codigo_local == 0, Faixa_etaria == "Total") |>
+  group_by(Sexo) |> summarise(ob = sum(Obitos), tx = taxa_agr(pick(everything())))
+k$pct_masc  <- sx$ob[sx$Sexo == "Masculino"] / k$total
+k$tx_masc   <- sx$tx[sx$Sexo == "Masculino"]
+k$tx_fem    <- sx$tx[sx$Sexo == "Feminino"]
+k$razao_mf  <- k$tx_masc / k$tx_fem
+k$sexo_ign  <- k$total - sum(sx$ob[sx$Sexo != "Total"])
+
+fx <- nac |> filter(Codigo_local == 0, Sexo == "Total", Faixa_etaria != "Total") |>
+  group_by(Faixa_etaria) |>
+  summarise(tx = taxa_agr(pick(everything())), ob = sum(Obitos),
+            tx2000 = Taxa[Ano == 2000], tx2024 = Taxa[Ano == 2024])
+k$faixa_max    <- as.character(fx$Faixa_etaria[which.max(fx$tx)])
+k$faixa_max_tx <- max(fx$tx)
+k$faixa_max24  <- as.character(fx$Faixa_etaria[which.max(fx$tx2024)])
+k$faixa_max24_tx <- max(fx$tx2024)
+k$idade_ign    <- k$total - sum(fx$ob)
+k$pct_15_59    <- sum(fx$ob[fx$Faixa_etaria %in% FAIXAS[4:12]]) / k$total
+k$tx2024_jov   <- fx$tx2024[fx$Faixa_etaria == "20 a 24 anos"]
+k$tx2000_jov   <- fx$tx2000[fx$Faixa_etaria == "20 a 24 anos"]
+k$tx2024_ido   <- fx$tx2024[fx$Faixa_etaria == "75 a 79 anos"]
+k$tx2000_ido   <- fx$tx2000[fx$Faixa_etaria == "75 a 79 anos"]
+
+rg <- tt |> filter(Nivel == "Região") |> group_by(Nome_local) |>
+  summarise(per = taxa_agr(pick(everything())), t2000 = Taxa[Ano == 2000],
+            t2024 = Taxa[Ano == 2024], pico = max(Taxa), ano_pico = Ano[which.max(Taxa)]) |>
+  arrange(desc(per))
+k$reg_ord <- rg$Nome_local
+k$reg_per <- setNames(rg$per, rg$Nome_local)
+k$reg_2024 <- setNames(rg$t2024, rg$Nome_local)
+k$reg_maior24 <- rg$Nome_local[which.max(rg$t2024)]
+k$reg_anos_pico <- range(rg$ano_pico)
+
+uf24 <- tt |> filter(Nivel == "UF", Ano == 2024) |> arrange(desc(Taxa))
+k$uf_top24 <- head(uf24, 3)
+k$uf_bot24 <- tail(uf24, 3)
+ufp <- tt |> filter(Nivel == "UF") |> group_by(Nome_local) |>
+  summarise(per = taxa_agr(pick(everything()))) |> arrange(desc(per))
+k$uf_top_per <- head(ufp, 3)
+
+# Municípios do RJ
+rj <- base |> filter(Codigo_local == 33, Sexo == "Total", Faixa_etaria == "Total") |> arrange(Ano)
+k$rj2000 <- rj$Taxa[rj$Ano == 2000]; k$rj2024 <- rj$Taxa[rj$Ano == 2024]
+k$rj_pico <- max(rj$Taxa); k$rj_ano_pico <- rj$Ano[which.max(rj$Taxa)]
+k$rj_ob2024 <- rj$Obitos[rj$Ano == 2024]
+k$rj_mun_ign <- sum(rj$Obitos) - sum(mun$Obitos)
+cap <- mun |> filter(Codigo_local == 330455) |> arrange(Ano)
+k$cap2000 <- cap$Taxa[cap$Ano == 2000]; k$cap2024 <- cap$Taxa[cap$Ano == 2024]
+k$cap_pico <- max(cap$Taxa); k$cap_ano_pico <- cap$Ano[which.max(cap$Taxa)]
+munp <- mun |> group_by(Codigo_local, Nome_local) |>
+  summarise(ob = sum(Obitos), per = taxa_agr(pick(everything())), .groups = "drop") |>
+  arrange(desc(per))
+k$mun_top_per <- head(munp, 5)
+cg <- munp |> filter(Codigo_local == 330100)          # Campos dos Goytacazes
+k$campos_ob <- cg$ob; k$campos_per <- cg$per
+m24 <- mun |> filter(Ano == 2024) |> arrange(desc(Taxa))
+k$m24_top <- m24[1, ]
+k$m24_zero <- sum(m24$Obitos == 0)
+k$m24_n10 <- sum(m24$Obitos >= 10)
+
+# Classes fixas para o mapa (iguais em todos os anos)
+QUEBRAS <- c(-Inf, 0, 2, 4, 6, 10, Inf)
+ROTULOS <- c("0 (sem óbitos)", "0,1 a 2", "2 a 4", "4 a 6", "6 a 10", "10 ou mais")
+PAL_MAPA <- setNames(c("#F7F7F7", "#FEE5D9", "#FCAE91", "#FB6A4A", "#DE2D26", "#A50F15"), ROTULOS)
+
+lista_mun <- sort(unique(mun$Nome_local))
+```
+
+# **Contextualização**
+
+## Coluna {width="52%"}
+
+### Linha {.tabset height="100%"}
+
+::: {.card title="O que é"}
+**Acidentes envolvendo ocupantes de automóvel — CID-10 V40 a V49**
+
+- Óbitos de **condutores e passageiros de automóvel** (inclui pessoas ao subir/descer ou do lado de fora do veículo) traumatizados em acidente de transporte.
+- Os códigos separam o tipo de evento: colisão com pedestre ou animal (V40), bicicleta (V41), moto (V42), outro automóvel/caminhonete (V43), caminhão ou ônibus (V44), trem (V45), veículo não motorizado (V46), **objeto fixo** (V47), **sem colisão, como capotamento** (V48) e outros/não especificados (V49).
+- Filtramos a causa básica pelos 3 primeiros caracteres (`V40`–`V49`), o que inclui todas as subcategorias (ex.: V435 = condutor, V436 = passageiro).
+
+**Por que importa:** no mundo, os sinistros de trânsito matam cerca de **1,16 milhão de pessoas por ano** e são a principal causa de morte entre **5 e 29 anos** (OMS). No Brasil, a base deste painel soma **`r fn(k$total)` óbitos** de ocupantes de automóvel entre 2000 e 2024.
+
+**Consequências para a saúde pública:** além das mortes, há lesões graves (traumatismo craniano e raquimedular), sequelas permanentes, perda de anos de vida produtiva em adultos jovens e demanda alta por atendimento pré‑hospitalar, cirurgia e reabilitação no SUS (OMS; Ministério da Saúde).
+:::
+
+::: {.card title="Fatores associados"}
+Fatores de risco apontados pela OMS para a ocorrência e a gravidade dos sinistros:
+
+- **Velocidade:** cada 1% de aumento da velocidade média eleva em cerca de 4% o risco de sinistro fatal.
+- **Álcool e outras drogas** na direção (risco aumenta já a partir de 0,04 g/dl de álcool no sangue).
+- **Não uso de cinto de segurança e de cadeirinha infantil.**
+- **Distração**, sobretudo pelo uso de celular.
+- **Vias inseguras** (rodovias de pista simples, sem separação física, má sinalização) e **veículos sem itens de segurança**.
+- **Atendimento pós‑sinistro** tardio ou inadequado e **fiscalização insuficiente** das leis de trânsito.
+
+*Os dados deste painel são descritivos: mostram onde e em quem as taxas são maiores, mas não medem esses fatores diretamente.*
+:::
+
+::: {.card title="Grupos vulneráveis"}
+Com base nos dados (2000–2024, Brasil):
+
+- **Homens:** `r pct(k$pct_masc)` dos óbitos; taxa no período de `r fn(k$tx_masc, 2)` contra `r fn(k$tx_fem, 2)` por 100 mil nas mulheres (**`r fn(k$razao_mf, 1)` vezes maior**).
+- **Adultos jovens:** a faixa de **`r k$faixa_max`** tem a maior taxa do período (`r fn(k$faixa_max_tx, 2)` por 100 mil); `r pct(k$pct_15_59, 0)` dos óbitos ocorreram entre 15 e 59 anos (idade economicamente ativa).
+- **Idosos:** em 2024 a maior taxa passou a ser a da faixa de **`r k$faixa_max24`** (`r fn(k$faixa_max24_tx, 2)` por 100 mil) — idosos são mais frágeis ao trauma.
+- **Regiões Sul e Centro‑Oeste**, com taxas bem acima da média nacional (ver aba 2).
+- **Crianças** como passageiras: risco baixo, mas evitável com cadeirinha (redução de 71% das mortes de bebês, OMS).
+:::
+
+::: {.card title="Prevenção"}
+Medidas com efetividade reconhecida (OMS / Plano Global da Década de Ação 2021–2030):
+
+- **Cinto de segurança em todos os assentos:** reduz em até **50%** o risco de morte dos ocupantes.
+- **Cadeirinhas e assentos de elevação** para crianças.
+- **Gestão de velocidade:** limites adequados ao tipo de via, radares e fiscalização.
+- **Tolerância zero ao álcool** com fiscalização (blitz e etilômetro).
+- **Vias seguras** (duplicação, canteiros centrais, defensas, sinalização) e **veículos seguros** (airbag, freios ABS, controle de estabilidade).
+- **Resposta rápida ao trauma:** SAMU 192 e rede de urgência e emergência.
+- **Educação e campanhas** (ex.: Maio Amarelo) associadas à fiscalização.
+:::
+
+::: {.card title="Políticas públicas"}
+- **Código de Trânsito Brasileiro** (Lei 9.503/1997): torna obrigatório o uso do cinto (art. 65) e define as regras de transporte de crianças.
+- **Lei Seca** (Lei 11.705/2008) e **Nova Lei Seca** (Lei 12.760/2012): tolerância zero ao álcool.
+- **Airbag frontal obrigatório** nos veículos novos (Lei 11.910/2009).
+- **Lei 14.071/2020:** crianças até 10 anos ou 1,45 m no banco traseiro, com dispositivo de retenção.
+- **Programa Vida no Trânsito** (Ministério da Saúde, desde 2010): vigilância e ações intersetoriais nos municípios.
+- **PNATRANS** — Plano Nacional de Redução de Mortes e Lesões no Trânsito (Lei 13.614/2018).
+- **Décadas de Ação pela Segurança no Trânsito** da ONU (2011–2020 e 2021–2030, meta de reduzir à metade as mortes até 2030).
+
+*A coincidência temporal entre políticas e mudanças nas taxas não prova efeito causal.*
+:::
+
+::: {.card title="Fontes"}
+- **Dados:** SIM/DATASUS (Declarações de Óbito, causa básica V40–V49), via pacote R `microdatasus`; população MS/DATASUS 2024 via `brpop`; malha municipal IBGE via `geobr`.
+- OMS. *Road traffic injuries* (fact sheet). <https://www.who.int/news-room/fact-sheets/detail/road-traffic-injuries>
+- OMS. *Global Plan for the Decade of Action for Road Safety 2021–2030*. <https://www.who.int/publications/m/item/global-plan-for-the-decade-of-action-for-road-safety-2021-2030>
+- ONU. Resolução A/RES/74/299 (2020) — *Improving global road safety*.
+- DATASUS. CID‑10, capítulo XX (V40–V49). <http://www2.datasus.gov.br/cid10/V2008/WebHelp/v40_v49.htm>
+- Brasil. Leis 9.503/1997, 11.705/2008, 11.910/2009, 12.760/2012, 13.614/2018 e 14.071/2020. <https://www.planalto.gov.br>
+- Ministério da Saúde. Projeto/Programa Vida no Trânsito (PVT). <https://www.gov.br/saude/pt-br/composicao/svsa/vigilancia-de-doencas-cronicas-nao-transmissiveis/vigilancia-de-violencias-e-acidentes/pvt>
+- Ladeira RM et al. Acidentes de transporte terrestre: estudo Carga Global de Doenças, Brasil e unidades federadas, 1990 e 2015. *Rev Bras Epidemiol* 2017;20(supl. 1):157‑170.
+
+**Limitações:** taxas **brutas** (não padronizadas por idade); possível sub‑registro e óbitos de trânsito registrados como “veículo não especificado” (V89) ou com intenção indeterminada ficam fora de V40–V49, o que pode afetar comparações entre UFs e ao longo do tempo.
+:::
+
+## Coluna {width="48%"}
+
+### Linha {height="25%"}
+
+```{r}
+#| content: valuebox
+#| title: "Óbitos no Brasil, 2000–2024"
+list(icon = "car-front-fill", color = "primary", value = fn(k$total))
+```
+
+```{r}
+#| content: valuebox
+#| title: "Taxa 2000 → 2024 (por 100 mil)"
+list(icon = "graph-down", color = "info",
+     value = paste0(fn(k$t2000, 2), " → ", fn(k$t2024, 2)))
+```
+
+```{r}
+#| content: valuebox
+#| title: "Variação da taxa 2000–2024"
+list(icon = "percent", color = if (k$var > 0) "warning" else "success",
+     value = paste0(ifelse(k$var > 0, "+", ""), pct(k$var)))
+```
+
+### Linha {height="25%"}
+
+```{r}
+#| content: valuebox
+#| title: "Pico da taxa nacional"
+list(icon = "exclamation-triangle", color = "danger",
+     value = paste0(fn(k$t_pico, 2), " (", k$ano_pico, ")"))
+```
+
+```{r}
+#| content: valuebox
+#| title: "Óbitos masculinos"
+list(icon = "gender-male", color = "secondary", value = pct(k$pct_masc))
+```
+
+```{r}
+#| content: valuebox
+#| title: "Faixa com maior taxa no período"
+list(icon = "people-fill", color = "light", value = k$faixa_max)
+```
+
+### Linha {.tabset height="50%"}
+
+```{r}
+#| title: "Óbitos por ano — Brasil"
+plotOutput("ob_ano")
+```
+
+```{r}
+#| title: "Óbitos por sexo e faixa etária (2000–2024)"
+plotOutput("piramide1")
+```
+
+# **Brasil, regiões e UFs**
+
+## {.sidebar width="260px"}
+
+```{r}
+radioButtons("sexo2", "Sexo", choices = c("Total", "Masculino", "Feminino"),
+             selected = "Total", inline = TRUE)
+selectInput("faixa2", "Faixa etária",
+            choices = list("Todas as idades" = "Total",
+                           "Grupos etários" = names(GRUPOS),
+                           "Faixas quinquenais" = FAIXAS),
+            selected = "Total")
+sliderInput("anos2", "Período", min = 2000, max = 2024,
+            value = c(2000, 2024), step = 1, sep = "")
+sliderInput("anoref2", "Ano de referência (ranking/idade)", min = 2000, max = 2024,
+            value = 2024, step = 1, sep = "")
+selectizeInput("locais2", "Locais na série temporal",
+               choices = list("Brasil e regiões" = c("Brasil", REGIOES),
+                              "UFs" = sort(UFS$sigla)),
+               selected = c("Brasil", REGIOES), multiple = TRUE)
+selectInput("local_sx", "Local (abas Sexo e Idade)",
+            choices = list("Brasil e regiões" = c("Brasil", REGIOES),
+                           "UFs" = sort(unique(tt$Nome_local[tt$Nivel == "UF"]))),
+            selected = "Brasil")
+```
+
+::: {.callout-note collapse="true"}
+## Grupos etários
+Os grupos **0–14, 15–29, 30–59 e 60+** separam crianças (passageiras, risco baixo), jovens (maior exposição e inexperiência na direção), adultos e idosos (maior fragilidade ao trauma). A taxa do grupo é recalculada como **soma dos óbitos / soma da população × 100 mil**, e não como média das taxas.
+:::
+
+## Coluna {width="68%"}
+
+### Linha {.tabset height="100%"}
+
+```{r}
+#| title: "Série temporal"
+plotOutput("serie2")
+```
+
+```{r}
+#| title: "Ranking das UFs"
+plotOutput("ranking2")
+```
+
+```{r}
+#| title: "Mapa de calor UF × ano"
+plotOutput("heat2")
+```
+
+```{r}
+#| title: "Sexo"
+plotOutput("sexo2_plot")
+```
+
+```{r}
+#| title: "Idade"
+plotOutput("idade2")
+```
+
+## Coluna {width="32%"}
+
+::: {.card title="O que os dados mostram"}
+- **Tendência:** a taxa nacional subiu de **`r fn(k$t2000, 2)`** (2000) para o pico de **`r fn(k$t_pico, 2)`** por 100 mil em **`r k$ano_pico`** (`r fn(k$ob_pico)` óbitos), caiu até `r fn(k$t_min, 2)` em `r k$ano_min` e voltou a subir levemente, para `r fn(k$t2024, 2)` em 2024 (`r pct(k$var_pico_2024)` em relação ao pico). A queda após `r k$ano_pico` coincide com a Nova Lei Seca e a Década de Ação, mas os dados não permitem afirmar efeito causal.
+- **Regiões:** **`r k$reg_ord[1]`** (`r fn(k$reg_per[1], 2)`) e **`r k$reg_ord[2]`** (`r fn(k$reg_per[2], 2)`) têm as maiores taxas do período; o **Norte** tem a menor (`r fn(k$reg_per["Norte"], 2)`). Em 2024 a maior taxa é a do **`r k$reg_maior24`** (`r fn(k$reg_2024[k$reg_maior24], 2)`). Todas as regiões atingiram o pico entre `r k$reg_anos_pico[1]` e `r k$reg_anos_pico[2]` — o padrão de alta e queda é parecido, mas em níveis diferentes.
+- **UFs (2024):** maiores taxas em `r paste0(k$uf_top24$Nome_local, " (", fn(k$uf_top24$Taxa, 2), ")", collapse = ", ")`; menores em `r paste0(k$uf_bot24$Nome_local, " (", fn(k$uf_bot24$Taxa, 2), ")", collapse = ", ")` — UFs pequenas oscilam mais.
+- **Sexo:** a taxa masculina é **`r fn(k$razao_mf, 1)` vezes** a feminina no período.
+- **Idade:** os jovens de 20 a 24 anos tinham a maior taxa no período, mas ela caiu de `r fn(k$tx2000_jov, 2)` (2000) para `r fn(k$tx2024_jov, 2)` (2024), enquanto a dos 75 a 79 anos subiu de `r fn(k$tx2000_ido, 2)` para `r fn(k$tx2024_ido, 2)`.
+- *Taxas brutas: parte da diferença entre UFs pode refletir estruturas etárias e qualidade do registro (ex.: uso do código V89).*
+:::
+
+# **Municípios do RJ**
+
+## {.sidebar width="260px"}
+
+```{r}
+sliderInput("ano3", "Ano do mapa", min = 2000, max = 2024, value = 2024,
+            step = 1, sep = "", animate = animationOptions(interval = 1500))
+selectizeInput("mun3", "Municípios na série", choices = lista_mun,
+               selected = c("Rio de Janeiro", "Campos dos Goytacazes", "Itaperuna"),
+               multiple = TRUE, options = list(maxItems = 6))
+checkboxInput("trienal3", "Usar taxa trienal (ano + 2 anteriores)", value = FALSE)
+```
+
+::: {.callout-warning collapse="true"}
+## Cautela com municípios pequenos
+Num município de 7 mil habitantes, **1 óbito** já gera taxa de ~14 por 100 mil. Por isso a tabela mostra também óbitos e população, e a opção de taxa trienal (óbitos do ano e dos 2 anteriores / soma das populações dos mesmos anos; em 2000 e 2001 usa os anos disponíveis) suaviza oscilações. A taxa anual continua sendo o indicador principal.
+:::
+
+## Coluna {width="50%"}
+
+```{r}
+#| title: "Mapa coroplético — taxa por 100 mil hab. (todas as idades)"
+plotOutput("mapa3")
+```
+
+## Coluna {width="50%"}
+
+### Linha {height="55%"}
+
+```{r}
+#| title: "Série temporal dos municípios selecionados × estado do RJ"
+plotOutput("serie3")
+```
+
+### Linha {.tabset height="45%"}
+
+```{r}
+#| title: "10 maiores taxas no ano"
+tableOutput("top3")
+```
+
+::: {.card title="Comentários"}
+- **Estado:** a taxa do RJ foi de `r fn(k$rj2000, 2)` (2000) ao pico de `r fn(k$rj_pico, 2)` em `r k$rj_ano_pico` e caiu para `r fn(k$rj2024, 2)` em 2024 (`r k$rj_ob2024` óbitos) — sempre abaixo da média nacional. A capital passou de `r fn(k$cap_pico, 2)` (`r k$cap_ano_pico`) para `r fn(k$cap2024, 2)` em 2024.
+- **Maiores taxas (2000–2024):** `r paste0(k$mun_top_per$Nome_local, " (", fn(k$mun_top_per$per, 1), "; ", k$mun_top_per$ob, " óbitos)", collapse = ", ")` — municípios pequenos do **Norte e Noroeste Fluminense**. Entre os grandes, destaca‑se **Campos dos Goytacazes** (`r fn(k$campos_per, 1)` por 100 mil; `r fn(k$campos_ob)` óbitos no período).
+- **Distribuição espacial:** ao animar o mapa, as taxas mais altas se concentram no interior norte/noroeste do estado, enquanto a Região Metropolitana tem taxas baixas; o padrão pode refletir maior dependência de deslocamentos rodoviários entre cidades (hipótese, não testada aqui).
+- **Instabilidade:** em 2024, `r k$m24_zero` dos 92 municípios não tiveram óbito e só `r k$m24_n10` tiveram 10 ou mais; a maior taxa do ano (`r k$m24_top$Nome_local`, `r fn(k$m24_top$Taxa, 1)`) corresponde a `r k$m24_top$Obitos` óbito(s). Taxas altas isoladas devem ser lidas com o número absoluto.
+- `r k$rj_mun_ign` óbitos de residentes do RJ sem município informado entram só no total do estado.
+:::
+
+```{r}
+#| context: server
+
+# ---------------- ABA 1 ----------------
+output$ob_ano <- renderPlot({
+br |>
+  ggplot(aes(Ano, Obitos)) +
+  geom_col(fill = "#2C3E50") +
+  geom_text(data = br |> filter(Ano %in% c(2000, k$ano_pico, 2024)),
+            aes(label = fn(Obitos)), vjust = -0.4, size = 3.6) +
+  scale_y_continuous(labels = label_number(big.mark = "."), expand = expansion(c(0, 0.1))) +
+  scale_x_continuous(breaks = seq(2000, 2024, 4)) +
+  labs(x = NULL, y = "Número de óbitos",
+       caption = "Fonte: SIM/DATASUS. CID-10 V40–V49.")
+}, res = 96)
+
+output$piramide1 <- renderPlot({
+nac |>
+  filter(Codigo_local == 0, Sexo != "Total", Faixa_etaria != "Total") |>
+  group_by(Sexo, Faixa_etaria) |> summarise(Obitos = sum(Obitos), .groups = "drop") |>
+  mutate(Obitos_plot = if_else(Sexo == "Masculino", -Obitos, Obitos)) |>
+  ggplot(aes(Obitos_plot, Faixa_etaria, fill = Sexo)) +
+  geom_col(width = 0.85) +
+  scale_fill_manual(values = COR_SEXO) +
+  scale_x_continuous(labels = function(x) fn(abs(x))) +
+  labs(x = "Número de óbitos (2000–2024)", y = NULL, fill = NULL,
+       caption = "Pirâmide: homens à esquerda, mulheres à direita.")
+}, res = 96)
+
+# ---------------- ABA 2 ----------------
+dados2 <- reactive({
+  req(input$faixa2, input$sexo2)
+  filtrar_faixa(nac, input$faixa2) |>
+    filter(Sexo == input$sexo2)
+})
+rotulo2 <- reactive({
+  paste0("Sexo: ", input$sexo2, " | Idade: ",
+         ifelse(input$faixa2 == "Total", "todas as idades", input$faixa2))
+})
+
+output$serie2 <- renderPlot({
+  req(length(input$locais2) > 0)
+  d <- dados2() |>
+    filter(Ano >= input$anos2[1], Ano <= input$anos2[2]) |>
+    mutate(Rotulo = case_when(Nivel == "UF" ~ sigla, TRUE ~ Nome_local)) |>
+    filter(Rotulo %in% input$locais2)
+  cores <- COR_LOCAL[names(COR_LOCAL) %in% unique(d$Rotulo)]
+  outras <- setdiff(unique(d$Rotulo), names(cores))
+  if (length(outras)) cores <- c(cores, setNames(hue_pal(l = 45)(length(outras)), outras))
+  ggplot(d, aes(Ano, Taxa, colour = Rotulo)) +
+    geom_line(aes(linewidth = Rotulo == "Brasil")) +
+    geom_point(size = 1.6) +
+    scale_linewidth_manual(values = c(`TRUE` = 1.6, `FALSE` = 0.9), guide = "none") +
+    scale_colour_manual(values = cores) +
+    scale_x_continuous(breaks = seq(2000, 2024, 2)) +
+    labs(title = "Taxa de mortalidade de ocupantes de automóvel",
+         subtitle = rotulo2(), x = NULL, y = "Óbitos por 100 mil hab.", colour = NULL)
+}, res = 96)
+
+output$ranking2 <- renderPlot({
+  d <- dados2() |> filter(Ano == input$anoref2)
+  ref <- d$Taxa[d$Codigo_local == 0]
+  d |> filter(Nivel == "UF") |>
+    ggplot(aes(Taxa, reorder(Nome_local, Taxa), fill = Regiao)) +
+    geom_col(width = 0.8) +
+    geom_vline(xintercept = ref, linetype = "dashed") +
+    annotate("label", x = ref, y = 2, label = paste0("Brasil: ", fn(ref, 2)),
+             hjust = -0.05, size = 3.4) +
+    geom_text(aes(label = fn(Taxa, 2)), hjust = -0.15, size = 3.1) +
+    scale_fill_manual(values = COR_LOCAL[REGIOES]) +
+    scale_x_continuous(expand = expansion(c(0, 0.12))) +
+    labs(title = paste0("Taxa por UF em ", input$anoref2), subtitle = rotulo2(),
+         x = "Óbitos por 100 mil hab.", y = NULL, fill = "Região")
+}, res = 96)
+
+output$heat2 <- renderPlot({
+  d <- dados2() |>
+    filter(Nivel == "UF", Ano >= input$anos2[1], Ano <= input$anos2[2]) |>
+    mutate(Regiao = factor(Regiao, levels = REGIOES),
+           UF = factor(sigla, levels = rev(UFS$sigla)))
+  ggplot(d, aes(Ano, UF, fill = Taxa)) +
+    geom_tile(colour = "white", linewidth = 0.3) +
+    facet_grid(Regiao ~ ., scales = "free_y", space = "free_y", switch = "y") +
+    scale_fill_distiller(palette = "YlOrRd", direction = 1, name = "Taxa por\n100 mil") +
+    scale_x_continuous(breaks = seq(2000, 2024, 2), expand = c(0, 0)) +
+    labs(title = "Taxa por UF e ano (UFs agrupadas por região)", subtitle = rotulo2(),
+         x = NULL, y = NULL) +
+    theme(strip.placement = "outside", strip.text.y.left = element_text(angle = 0),
+          panel.grid = element_blank(), legend.position = "right")
+}, res = 96)
+
+output$sexo2_plot <- renderPlot({
+  d <- filtrar_faixa(nac, input$faixa2) |>
+    filter(Nome_local == input$local_sx, Sexo != "Total",
+           Ano >= input$anos2[1], Ano <= input$anos2[2])
+  razao <- d |> select(Ano, Sexo, Taxa) |> pivot_wider(names_from = Sexo, values_from = Taxa) |>
+    mutate(r = Masculino / Feminino)
+  rm_txt <- fn(mean(razao$r[is.finite(razao$r)]), 1)
+  ggplot(d, aes(Ano, Taxa, colour = Sexo)) +
+    geom_line(linewidth = 1.2) + geom_point() +
+    scale_colour_manual(values = COR_SEXO) +
+    scale_x_continuous(breaks = seq(2000, 2024, 2)) +
+    labs(title = paste0("Taxa por sexo — ", input$local_sx),
+         subtitle = paste0("Idade: ", ifelse(input$faixa2 == "Total", "todas", input$faixa2),
+                           " | Razão média de taxas M/F no período: ", rm_txt),
+         x = NULL, y = "Óbitos por 100 mil hab.", colour = NULL)
+}, res = 96)
+
+output$idade2 <- renderPlot({
+  d <- nac |>
+    filter(Nome_local == input$local_sx, Sexo != "Total", Faixa_etaria != "Total",
+           Ano == input$anoref2)
+  ggplot(d, aes(Taxa, Faixa_etaria, fill = Sexo)) +
+    geom_col(position = position_dodge(width = 0.85), width = 0.8) +
+    scale_fill_manual(values = COR_SEXO) +
+    labs(title = paste0("Taxa por faixa etária e sexo — ", input$local_sx, ", ", input$anoref2),
+         subtitle = "Ano de referência escolhido na barra lateral",
+         x = "Óbitos por 100 mil hab.", y = NULL, fill = NULL)
+}, res = 96)
+
+# ---------------- ABA 3 ----------------
+mun_tx <- reactive({
+  d <- mun
+  if (isTRUE(input$trienal3)) {
+    d <- d |> arrange(Codigo_local, Ano) |> group_by(Codigo_local) |>
+      mutate(Obitos3 = Obitos + coalesce(lag(Obitos), 0L) + coalesce(lag(Obitos, 2), 0L),
+             Pop3 = Populacao + coalesce(lag(Populacao), 0) + coalesce(lag(Populacao, 2), 0),
+             Taxa = Obitos3 / Pop3 * 1e5) |> ungroup()
+  }
+  d
+})
+
+output$mapa3 <- renderPlot({
+  d <- mun_tx() |> filter(Ano == input$ano3) |>
+    mutate(Classe = cut(Taxa, QUEBRAS, labels = ROTULOS))
+  m <- rj_shape |> left_join(d |> select(Codigo_local, Taxa, Obitos, Classe), by = "Codigo_local")
+  tit <- if (isTRUE(input$trienal3)) "Taxa trienal" else "Taxa"
+  ggplot(m) +
+    geom_sf(aes(fill = Classe), colour = "grey40", linewidth = 0.15) +
+    scale_fill_manual(values = PAL_MAPA, drop = FALSE, na.value = "grey85",
+                      name = "Óbitos por 100 mil hab.") +
+    annotation_scale(location = "br", width_hint = 0.25) +
+    annotation_north_arrow(location = "tl", style = north_arrow_fancy_orienteering,
+                           height = unit(1, "cm"), width = unit(1, "cm")) +
+    labs(title = paste0(tit, " por 100 mil hab. — RJ, ", input$ano3),
+         caption = "Classes fixas para todos os anos. Fonte: SIM/DATASUS; brpop; geobr.") +
+    theme_void(base_size = 13) +
+    guides(fill = guide_legend(nrow = 1, title.position = "top", title.hjust = 0.5)) +
+    theme(plot.title = element_text(face = "bold", size = 13),
+          legend.position = "bottom", legend.title = element_text(size = 10),
+          legend.text = element_text(size = 9))
+}, res = 96)
+
+output$serie3 <- renderPlot({
+  req(length(input$mun3) > 0)
+  est <- base |> filter(Codigo_local == 33, Sexo == "Total", Faixa_etaria == "Total") |>
+    transmute(Ano, Taxa, Local = "Estado do RJ")
+  if (isTRUE(input$trienal3)) {
+    est <- base |> filter(Codigo_local == 33, Sexo == "Total", Faixa_etaria == "Total") |>
+      arrange(Ano) |>
+      transmute(Ano, Taxa = (Obitos + coalesce(lag(Obitos), 0L) + coalesce(lag(Obitos, 2), 0L)) /
+                  (Populacao + coalesce(lag(Populacao), 0) + coalesce(lag(Populacao, 2), 0)) * 1e5,
+                Local = "Estado do RJ")
+  }
+  d <- mun_tx() |> filter(Nome_local %in% input$mun3) |> transmute(Ano, Taxa, Local = Nome_local)
+  ggplot(bind_rows(d, est), aes(Ano, Taxa, colour = Local, linetype = Local == "Estado do RJ")) +
+    geom_line(linewidth = 1, na.rm = TRUE) + geom_point(size = 1.4, na.rm = TRUE) +
+    geom_vline(xintercept = input$ano3, colour = "grey60", linetype = "dotted") +
+    scale_linetype_manual(values = c(`FALSE` = "solid", `TRUE` = "dashed"), guide = "none") +
+    scale_x_continuous(breaks = seq(2000, 2024, 4)) +
+    guides(colour = guide_legend(nrow = 2)) +
+    labs(x = NULL, y = "Óbitos por 100 mil hab.", colour = NULL,
+         subtitle = if (isTRUE(input$trienal3)) "Taxa trienal: óbitos do ano e dos 2 anteriores / população dos mesmos anos" else "Taxa anual, todas as idades")
+}, res = 96)
+
+output$top3 <- renderTable({
+  mun |> filter(Ano == input$ano3) |> arrange(desc(Taxa), desc(Obitos)) |> head(10) |>
+    transmute(`Município` = Nome_local,
+              `Óbitos` = as.integer(Obitos),
+              `População` = fn(Populacao),
+              `Taxa (por 100 mil)` = fn(Taxa, 2))
+}, striped = TRUE, hover = TRUE, spacing = "s", width = "100%")
+```
