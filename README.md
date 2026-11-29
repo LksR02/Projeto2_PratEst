@@ -24,8 +24,8 @@ Estudante: **Lucas Rodrigo de Moura Aragão** · Professor: Guilherme Augusto Ve
 Requisitos: R ≥ 4.3, Quarto ≥ 1.4 e os pacotes:
 
 ```r
-install.packages(c("dplyr","tidyr","stringr","arrow","brpop","geobr","sf","ggspatial",
-                   "ggplot2","shiny","scales","rmarkdown","knitr","tzdb"))
+install.packages(c("dplyr","tidyr","stringr","arrow","brpop","geobr","sf","plotly",
+                   "shiny","scales","rmarkdown","knitr","tzdb"))
 install.packages("microdatasus", repos = c("https://rfsaldanha.r-universe.dev", "https://cloud.r-project.org"))
 ```
 
@@ -54,7 +54,8 @@ Como o dashboard usa `server: shiny`, ele **não roda no GitHub Pages** (hospeda
 ├── R/cola_numeros.R           # números-chave para a apresentação
 ├── projeto_II.parquet         # base final (entrega da AA9)
 ├── dashboard/
-│   ├── dashboard.qmd          # AA10: dashboard Quarto + Shiny
+│   ├── dashboard.qmd          # AA10: dashboard Quarto + Shiny (gráficos plotly)
+│   ├── fgv.scss               # tema visual com a paleta da FGV
 │   ├── projeto_II.parquet     # cópia da base usada pelo app
 │   ├── rj_municipios.rds      # malha do RJ (geobr 2020), código com 6 dígitos
 │   └── manifest.json          # dependências para o Posit Connect Cloud

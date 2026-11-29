@@ -1,0 +1,142 @@
+/*-- scss:defaults --*/
+// Paleta institucional FGV (cores do portal fgv.br)
+$fgv-azul:        #003A79;   // azul FGV (principal)
+$fgv-azul-claro:  #008BC9;   // azul claro
+$fgv-marinho:     #05243B;   // marinho escuro
+$fgv-aco:         #85A3BF;   // azul acinzentado
+$fgv-palido:      #C9EAFF;   // azul pálido
+$fgv-fundo:       #F0F4F8;   // fundo
+$fgv-linha:       #D0D8E0;   // linhas e bordas
+$fgv-cinza:       #5C5B5F;
+
+@import url('https://fonts.googleapis.com/css2?family=Google+Sans+Flex:opsz,wght@6..144,300..700&display=swap');
+
+$font-family-sans-serif: "Google Sans Flex", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+$headings-font-weight: 600;
+
+$primary:   $fgv-azul;
+$secondary: $fgv-cinza;
+$info:      $fgv-azul-claro;
+$light:     $fgv-fundo;
+$dark:      $fgv-marinho;
+
+$body-bg:    $fgv-fundo;
+$body-color: #1E2A36;
+$link-color: $fgv-azul-claro;
+$border-color: $fgv-linha;
+$border-radius: .65rem;
+
+$navbar-bg: $fgv-marinho;
+$navbar-fg: rgba(255, 255, 255, .78);
+$navbar-hl: #ffffff;
+
+/*-- scss:rules --*/
+body { -webkit-font-smoothing: antialiased; }
+
+// ---------- Barra superior ----------
+.navbar {
+  border-bottom: 3px solid $fgv-azul-claro;
+  box-shadow: 0 2px 10px rgba(5, 36, 59, .25);
+}
+.navbar-title { font-weight: 600; letter-spacing: .1px; }
+.navbar .navbar-subtitle, .navbar .navbar-author { color: rgba(255, 255, 255, .65) !important; }
+.navbar .nav-link { font-weight: 500; border-bottom: 3px solid transparent; }
+.navbar .nav-link.active {
+  color: #fff !important;
+  border-bottom-color: $fgv-azul-claro;
+}
+
+// ---------- Cartões ----------
+.card {
+  background: #fff;
+  border: 1px solid rgba(208, 216, 224, .7);
+  border-radius: 14px;
+  box-shadow: 0 1px 2px rgba(5, 36, 59, .05), 0 6px 18px rgba(5, 36, 59, .06);
+}
+.card-header {
+  background: #fff;
+  border-bottom: 1px solid $fgv-fundo;
+  color: $fgv-azul;
+  font-weight: 600;
+  font-size: .95rem;
+}
+.card-header .nav-tabs { border-bottom: none; }
+.card-header .nav-tabs .nav-link {
+  color: $fgv-cinza;
+  border: none;
+  border-bottom: 3px solid transparent;
+  font-weight: 500;
+}
+.card-header .nav-tabs .nav-link.active {
+  color: $fgv-azul;
+  background: transparent;
+  border-bottom-color: $fgv-azul-claro;
+  font-weight: 600;
+}
+
+// ---------- Caixas de valor ----------
+.bslib-value-box {
+  border: none !important;
+  border-radius: 14px !important;
+  box-shadow: 0 6px 18px rgba(5, 36, 59, .14) !important;
+  color: #fff !important;
+  --bslib-color-fg: #fff;
+  .value-box-title { color: rgba(255, 255, 255, .82) !important; font-size: .88rem; font-weight: 500; }
+  .value-box-value { color: #fff !important; font-weight: 650; letter-spacing: -.5px; }
+  .value-box-showcase { color: rgba(255, 255, 255, .35) !important; }
+  .value-box-showcase .bi { color: rgba(255, 255, 255, .35) !important; }
+}
+
+// ---------- Barra lateral ----------
+.sidebar, .bslib-sidebar-layout > .sidebar {
+  background: #fff !important;
+  border-right: 1px solid $fgv-linha !important;
+}
+.sidebar .control-label, .sidebar label {
+  color: $fgv-azul;
+  font-weight: 600;
+  font-size: .85rem;
+  text-transform: uppercase;
+  letter-spacing: .4px;
+}
+.sidebar .shiny-input-container { margin-bottom: 1.1rem; }
+.sidebar .radio-inline, .sidebar .checkbox label {
+  text-transform: none; letter-spacing: 0; font-weight: 500; color: $body-color;
+}
+.form-check-input:checked { background-color: $fgv-azul; border-color: $fgv-azul; }
+
+// Sliders (ion.rangeSlider)
+.irs--shiny {
+  .irs-bar { background: $fgv-azul; border-color: $fgv-azul; }
+  .irs-line { background: $fgv-fundo; border-color: $fgv-linha; }
+  .irs-handle { border-color: $fgv-azul; box-shadow: none; }
+  .irs-single, .irs-from, .irs-to { background: $fgv-azul; font-weight: 600; }
+  .irs-min, .irs-max, .irs-grid-text { color: $fgv-cinza; }
+}
+// Botão de animação do slider (os glyphicons do Bootstrap 3 não existem no BS5)
+.sidebar .cell-output-display { overflow: visible !important; }
+.sidebar .irs { margin-right: 4px; }
+.slider-animate-container { text-align: right; margin-top: .4rem; height: auto !important; }
+.slider-animate-button {
+  display: inline-flex; align-items: center; float: none !important;
+  opacity: 1 !important;
+  background: $fgv-azul; color: #fff !important;
+  border-radius: 999px; padding: .3rem .95rem;
+  font-size: .8rem; font-weight: 600; text-decoration: none;
+  transition: background .15s;
+  &:hover { background: $fgv-azul-claro; }
+  .glyphicon { font-family: inherit; font-style: normal; }
+  .glyphicon-play::before  { content: "\25B6\00a0\00a0Animar"; }
+  .glyphicon-pause::before { content: "\275A\275A\00a0\00a0Pausar"; }
+}
+
+// Selectize
+.selectize-input { border-color: $fgv-linha; border-radius: 8px; box-shadow: none; }
+.selectize-input.focus { border-color: $fgv-azul-claro; box-shadow: 0 0 0 3px rgba(0, 139, 201, .15); }
+.selectize-control.multi .selectize-input > div,
+.selectize-control.multi .selectize-input > .item {
+  background: $fgv-palido; color: $fgv-azul; border-radius: 6px; font-weight: 500;
+}
+
+// Gráficos plotly ocupando todo o cartão
+.card-body .plotly.html-widget, .card-body .shiny-plotly-output { width: 100% !important; }
