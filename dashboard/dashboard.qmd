@@ -1,5 +1,5 @@
 ---
-title: "Ocupantes de automóvel · mortalidade no Brasil, 2000–2024"
+title: "Ocupantes de automóvel · Brasil, 2000–2024"
 author: "Lucas Rodrigo de Moura Aragão"
 lang: pt-BR
 format:
@@ -137,6 +137,24 @@ fx <- nac |> filter(Codigo_local == 0, Sexo == "Total", Faixa_etaria != "Total")
   group_by(Faixa_etaria) |> summarise(tx = taxa_agr(pick(everything())))
 k$faixa_max <- as.character(fx$Faixa_etaria[which.max(fx$tx)])
 
+# Indicadores usados nas caixas de contextualização
+k$por_dia   <- k$total / (25 * 365.25)
+sxf <- nac |> filter(Codigo_local == 0, Faixa_etaria == "Total", Sexo == "Feminino")
+k$razao_mf  <- taxa_agr(sx) / taxa_agr(sxf)
+fx_ob <- nac |> filter(Codigo_local == 0, Sexo == "Total", Faixa_etaria != "Total") |>
+  group_by(Faixa_etaria) |> summarise(ob = sum(Obitos), tx = taxa_agr(pick(everything()))) |>
+  arrange(desc(ob))
+k$fx_top     <- as.character(fx_ob$Faixa_etaria[1])   # faixa de 5 anos com mais óbitos
+k$fx_top_ob  <- fx_ob$ob[1]
+k$fx_top_pct <- fx_ob$ob[1] / k$total
+k$fx_top_tx  <- fx_ob$tx[1]
+idosos <- nac |> filter(Codigo_local == 0, Sexo == "Total", Faixa_etaria %in% GRUPOS[["60 anos ou mais"]])
+k$tx60_2000 <- taxa_agr(filter(idosos, Ano == 2000))
+k$tx60_2024 <- taxa_agr(filter(idosos, Ano == 2024))
+reg24 <- tt |> filter(Nivel == "Região", Ano == 2024)
+k$sul24   <- reg24$Taxa[reg24$Nome_local == "Sul"]
+k$norte24 <- reg24$Taxa[reg24$Nome_local == "Norte"]
+
 # ---- Mapa do RJ: malha em GeoJSON (anéis externos no sentido horário, exigido pelo plotly) ----
 QUEBRAS <- c(-Inf, 0, 2, 4, 6, 10, Inf)
 ROTULOS <- c("0", "0,1–2", "2–4", "4–6", "6–10", "10 ou mais")
@@ -164,11 +182,9 @@ ESCALA_MAPA <- unlist(lapply(seq_along(PAL_MAPA), function(i)
 lista_mun <- sort(unique(mun$Nome_local))
 ```
 
-# **Visão geral**
+# **Contextualização** {orientation="rows" scrolling="true"}
 
-## Coluna
-
-### Linha {height="24%"}
+## Indicadores {height="150px"}
 
 ```{r}
 #| content: valuebox
@@ -209,7 +225,108 @@ list(icon = "gender-male", color = "#003A79", value = pct(k$pct_masc))
 list(icon = "people-fill", color = "#0C63AA", value = k$faixa_max)
 ```
 
-### Linha {height="76%"}
+## Contexto
+
+::::: {.card .flow title="Ocupantes de automóvel em acidentes de transporte · CID-10 V40–V49"}
+
+:::: {.ctx-grid}
+
+::: {.ctx-tile}
+<div class="ctx-head"><i class="bi bi-car-front"></i>O que é</div>
+
+Óbitos de **condutores e passageiros de automóvel** traumatizados em acidente de transporte, pela **causa básica** da declaração de óbito.
+
+- Inclui quem estava **entrando, saindo ou do lado de fora** do veículo.
+- Subcategorias separam **condutor** e **passageiro** e acidentes **de trânsito** e **fora da via**.
+:::
+
+::: {.ctx-tile}
+<div class="ctx-head"><i class="bi bi-sign-intersection"></i>Eventos incluídos</div>
+
+Colisão do automóvel com:
+
+<span class="ctx-chip"><b>V40</b> pedestre ou animal</span>
+<span class="ctx-chip"><b>V41</b> bicicleta</span>
+<span class="ctx-chip"><b>V42</b> motocicleta</span>
+<span class="ctx-chip"><b>V43</b> automóvel ou caminhonete</span>
+<span class="ctx-chip"><b>V44</b> caminhão ou ônibus</span>
+<span class="ctx-chip"><b>V45</b> trem</span>
+<span class="ctx-chip"><b>V46</b> veículo não motorizado</span>
+<span class="ctx-chip"><b>V47</b> objeto fixo</span>
+<span class="ctx-chip"><b>V48</b> sem colisão (capotamento)</span>
+<span class="ctx-chip"><b>V49</b> outros e não especificados</span>
+:::
+
+::: {.ctx-tile}
+<div class="ctx-head"><i class="bi bi-heart-pulse"></i>Relevância e consequências</div>
+
+- <span class="ctx-num">`r fn(k$total)`</span> mortes no Brasil em 25 anos: **≈ `r fn(k$por_dia)` por dia**.
+- No mundo, o trânsito mata **≈ 1,2 milhão/ano** e é a **1ª causa de morte de 5 a 29 anos** (OMS).
+- Trauma craniano e raquimedular, **sequelas permanentes** e perda de anos produtivos.
+- Alta demanda de **SAMU, cirurgia e reabilitação** no SUS.
+:::
+
+::: {.ctx-tile}
+<div class="ctx-head"><i class="bi bi-speedometer2"></i>Fatores associados (OMS)</div>
+
+- **Velocidade:** +1% na velocidade média ≈ +4% no risco de sinistro fatal.
+- **Álcool** e outras drogas na direção.
+- **Sem cinto** de segurança ou **cadeirinha**.
+- **Distração** (celular).
+- **Vias e veículos inseguros**; fiscalização insuficiente.
+- **Atendimento** pós-sinistro tardio.
+:::
+
+::: {.ctx-tile}
+<div class="ctx-head"><i class="bi bi-people"></i>Grupos vulneráveis</div>
+
+- **Homens:** <span class="ctx-num">`r pct(k$pct_masc)`</span> dos óbitos; taxa **`r fn(k$razao_mf, 1)`×** a das mulheres.
+- **Jovens de `r k$fx_top`:** <span class="ctx-num">`r pct(k$fx_top_pct)`</span> dos óbitos (`r fn(k$fx_top_ob)`), a maior parcela entre as faixas de 5 anos; taxa de `r fn(k$fx_top_tx, 2)`.
+- **Idosos (60+):** taxa de `r fn(k$tx60_2000, 2)` para <span class="ctx-num">`r fn(k$tx60_2024, 2)`</span> (2000 → 2024), a maior em 2024.
+- **Sul:** taxa `r fn(k$sul24, 2)` em 2024, **`r fn(k$sul24 / k$norte24, 1)`×** a do Norte (`r fn(k$norte24, 2)`).
+:::
+
+::: {.ctx-tile}
+<div class="ctx-head"><i class="bi bi-shield-check"></i>Prevenção</div>
+
+- **Cinto em todos os assentos:** até **−50%** no risco de morte.
+- **Cadeirinha** e assento de elevação para crianças.
+- **Gestão de velocidade:** limites adequados e radares.
+- **Tolerância zero ao álcool** com fiscalização.
+- **Vias seguras** (duplicação, defensas) e **veículos seguros** (airbag, ABS).
+- **Resposta rápida ao trauma** (SAMU 192).
+:::
+
+::: {.ctx-tile}
+<div class="ctx-head"><i class="bi bi-bank"></i>Políticas públicas</div>
+
+<div class="ctx-linha"><b>1997</b> Código de Trânsito: cinto obrigatório</div>
+<div class="ctx-linha"><b>2008</b> Lei Seca</div>
+<div class="ctx-linha"><b>2009</b> Airbag frontal obrigatório</div>
+<div class="ctx-linha"><b>2010</b> Programa Vida no Trânsito</div>
+<div class="ctx-linha"><b>2012</b> Nova Lei Seca: tolerância zero</div>
+<div class="ctx-linha"><b>2018</b> PNATRANS</div>
+<div class="ctx-linha"><b>2020</b> Lei 14.071: cadeirinha até 10 anos</div>
+<div class="ctx-linha"><b>2021</b> 2ª Década de Ação da ONU (2021–2030)</div>
+:::
+
+::: {.ctx-tile .ctx-fontes}
+<div class="ctx-head"><i class="bi bi-journal-text"></i>Fontes</div>
+
+- **Óbitos:** SIM/DATASUS (`microdatasus`).
+- **População:** MS/DATASUS 2024 (`brpop`).
+- **Malha:** IBGE (`geobr`).
+- [OMS — Road traffic injuries](https://www.who.int/news-room/fact-sheets/detail/road-traffic-injuries); [Plano Global 2021–2030](https://www.who.int/publications/m/item/global-plan-for-the-decade-of-action-for-road-safety-2021-2030).
+- Leis 9.503/1997, 11.705/2008, 11.910/2009, 12.760/2012, 13.614/2018, 14.071/2020.
+
+<span class="ctx-nota">Taxas brutas por 100 mil hab.</span>
+:::
+
+::::
+
+:::::
+
+## Gráficos {height="460px"}
 
 ```{r}
 #| title: "Óbitos e taxa por 100 mil · Brasil"
@@ -274,6 +391,21 @@ plotlyOutput("sexo2_plot", height = "100%")
 ```{r}
 #| title: "Idade"
 plotlyOutput("idade2", height = "100%")
+```
+
+```{r}
+#| title: "Testes estatísticos"
+cartao_teste <- function(id, icone, titulo) {
+  div(class = "ctx-tile teste-tile",
+      div(class = "ctx-head", tags$i(class = paste0("bi bi-", icone)), titulo),
+      uiOutput(paste0(id, "_info"), class = "teste-info"),
+      div(class = "teste-chart", plotlyOutput(paste0(id, "_res"), height = "100%")),
+      uiOutput(paste0(id, "_leitura")))
+}
+div(class = "teste-grid",
+    cartao_teste("t1", "geo-alt", "Aderência · óbitos × população das UFs"),
+    cartao_teste("t2", "hourglass-split", "Homogeneidade · perfil etário no ano inicial × final"),
+    cartao_teste("t3", "gender-ambiguous", "Independência · sexo × grupo etário"))
 ```
 
 # **Municípios do RJ**
@@ -384,28 +516,97 @@ output$serie2 <- renderPlotly({
               yaxis = eixo(title = list(text = "Óbitos por 100 mil hab."), rangemode = "tozero"))
 })
 
+# Ranking como "corrida de barras": a figura leva todos os anos em quadros interpolados
+# (PASSOS por ano); mudar o Ano de referência (ou o botão Animar) anima até o ano escolhido.
+PASSOS <- 10
+ano_rank <- reactiveVal(NULL)   # ano mostrado no ranking (NULL = ainda não desenhado)
+
 output$ranking2 <- renderPlotly({
-  d <- dados2() |> filter(Ano == input$anoref2)
-  ref <- d$Taxa[d$Codigo_local == 0]
-  u <- d |> filter(Nivel == "UF") |> arrange(Taxa) |>
-    mutate(Regiao = factor(Regiao, levels = REGIOES),
-           txt = paste0("<b>", Nome_local, "</b> · ", Regiao, "<br>Taxa: <b>", fn(Taxa, 2),
+  d <- dados2()
+  anos <- sort(unique(d$Ano)); a0 <- anos[1]
+  ano_ini <- isolate(input$anoref2)
+  u <- d |> filter(Nivel == "UF") |> arrange(Codigo_local, Ano) |>
+    mutate(txt = paste0("<b>", Nome_local, "</b> · ", Regiao, "<br>Taxa: <b>", fn(Taxa, 2),
                         "</b><br>Óbitos: ", fn(Obitos), "<br>População: ", fn(Populacao)))
-  plot_ly(u, x = ~Taxa, y = ~Nome_local, color = ~Regiao, colors = COR_LOCAL[REGIOES],
-          type = "bar", orientation = "h", text = ~fn(Taxa, 2), textposition = "outside",
-          textfont = list(size = 11, color = FGV[["cinza"]]), cliponaxis = FALSE,
-          customdata = ~txt, hovertemplate = "%{customdata}<extra></extra>") |>
-    estilo(bargap = 0.18,
-           xaxis = eixo(range = c(0, max(u$Taxa, ref) * 1.15)),
-           yaxis = eixo(categoryorder = "array", categoryarray = u$Nome_local,
-                        showgrid = FALSE, tickfont = list(size = 11, color = FGV[["cinza"]])),
-           shapes = list(list(type = "line", x0 = ref, x1 = ref, y0 = 0, y1 = 1, yref = "paper",
-                              line = list(color = FGV[["marinho"]], dash = "dash", width = 1.5))),
-           annotations = list(list(x = ref, y = 0.02, yref = "paper", xanchor = "left",
-                                   text = paste0("  Brasil ", fn(ref, 2), " · ", input$anoref2),
-                                   showarrow = FALSE,
-                                   font = list(color = FGV[["marinho"]], size = 12))))
+  uf <- u |> distinct(Codigo_local, Nome_local, Regiao)            # ordem fixa dos pontos
+  M <- matrix(u$Taxa, nrow = nrow(uf), byrow = TRUE); M[is.na(M)] <- 0   # UFs × anos
+  H <- matrix(u$txt, nrow = nrow(uf), byrow = TRUE)
+  br <- d |> filter(Codigo_local == 0) |> arrange(Ano) |> pull(Taxa)
+  n <- nrow(uf)
+
+  quadro <- function(j) {               # j = 0, 1, ... (PASSOS quadros por ano)
+    i <- j %/% PASSOS + 1; f <- (j %% PASSOS) / PASSOS
+    v <- if (f == 0) M[, i] else (1 - f) * M[, i] + f * M[, i + 1]
+    b <- if (f == 0) br[i] else (1 - f) * br[i] + f * br[i + 1]
+    list(v = v, b = b, pos = n + 1 - rank(-v, ties.method = "first"), i = i, f = f,
+         ano = a0 + floor(j / PASSOS + 0.5),
+         s = max(v, b) * 1.16)   # escala do quadro: tudo é desenhado em 0–1 (valor / s)
+  }
+  NBSP <- " "
+  rot_br <- function(b) paste0(NBSP, "Brasil ", fn(b, 2))
+  quadros <- lapply(0:((length(anos) - 1) * PASSOS), function(j) {
+    q <- quadro(j)
+    list(name = paste0("q", j), traces = list(0, 1, 2, 3, 4, 5), data = list(
+      c(list(x = round(q$v / q$s, 5), y = q$pos), if (q$f == 0) list(customdata = H[, q$i])),
+      list(y = q$pos),
+      list(x = round(q$v / q$s, 5), y = q$pos, text = paste0(NBSP, fn(q$v, 2))),
+      list(x = rep(q$b / q$s, 2)),
+      list(x = list(q$b / q$s), text = list(rot_br(q$b))),
+      list(text = list(as.character(q$ano)))))
+  })
+
+  q <- quadro((ano_ini - a0) * PASSOS)
+  p <- plot_ly() |>
+    add_trace(type = "bar", orientation = "h", x = q$v / q$s, y = q$pos, ids = uf$Nome_local, width = 0.78,
+              marker = list(color = unname(COR_LOCAL[uf$Regiao])), customdata = H[, q$i],
+              hovertemplate = "%{customdata}<extra></extra>", showlegend = FALSE) |>
+    add_trace(type = "scatter", mode = "text", x = rep(0, n), y = q$pos, ids = uf$Nome_local,
+              text = paste0(uf$Nome_local, NBSP), textposition = "middle left",
+              textfont = list(size = 11, color = FGV[["cinza"]]), hoverinfo = "skip",
+              showlegend = FALSE, cliponaxis = FALSE) |>
+    add_trace(type = "scatter", mode = "text", x = q$v / q$s, y = q$pos, ids = uf$Nome_local,
+              text = paste0(NBSP, fn(q$v, 2)), textposition = "middle right",
+              textfont = list(size = 11, color = FGV[["cinza"]]), hoverinfo = "skip",
+              showlegend = FALSE, cliponaxis = FALSE) |>
+    add_trace(type = "scatter", mode = "lines", x = rep(q$b / q$s, 2), y = c(-0.5, n + 0.6),
+              line = list(color = FGV[["marinho"]], dash = "dash", width = 1.5),
+              hoverinfo = "skip", showlegend = FALSE) |>
+    add_trace(type = "scatter", mode = "text", x = q$b / q$s, y = -0.1, text = rot_br(q$b),
+              textposition = "middle right", textfont = list(size = 12, color = FGV[["marinho"]]),
+              hoverinfo = "skip", showlegend = FALSE, cliponaxis = FALSE) |>
+    add_trace(type = "scatter", mode = "text", x = 0.99, y = 3, text = as.character(q$ano),
+              textposition = "middle left", hoverinfo = "skip", showlegend = FALSE,
+              textfont = list(size = 64, color = "rgba(133,163,191,0.55)"))
+  for (r in REGIOES)                    # legenda das regiões (pontos fora da área visível)
+    p <- p |> add_trace(type = "scatter", mode = "markers", x = 0, y = -10, name = r,
+                        marker = list(symbol = "square", size = 12, color = COR_LOCAL[[r]]),
+                        hoverinfo = "skip")
+  p <- p |>
+    estilo(margin = list(l = 130, r = 20, t = 20, b = 10),
+           xaxis = eixo(range = c(0, 1), showticklabels = FALSE, showgrid = FALSE),  # valores escritos nas barras
+           yaxis = eixo(range = c(-0.6, n + 0.6), showticklabels = FALSE, showgrid = FALSE)) |>
+    plotly_build()
+  p$x$frames <- quadros
+  ano_rank(ano_ini)
+  p
 })
+
+observeEvent(input$anoref2, {
+  de <- ano_rank(); para <- input$anoref2
+  req(!is.null(de), de != para)
+  a0 <- min(nac$Ano)
+  if (para > de) {                       # avança passando pelos quadros intermediários
+    j <- ((de - a0) * PASSOS + 1):((para - a0) * PASSOS)
+    dur <- min(1100 / PASSOS, 900 / length(j))
+  } else {                               # volta direto ao ano escolhido
+    j <- (para - a0) * PASSOS; dur <- 700
+  }
+  plotlyProxy("ranking2", session) |>
+    plotlyProxyInvoke("animate", as.list(paste0("q", j)),
+                      list(frame = list(duration = dur, redraw = FALSE),
+                           transition = list(duration = dur, easing = "linear"), mode = "immediate"))
+  ano_rank(para)
+}, ignoreInit = TRUE)
 
 output$heat2 <- renderPlotly({
   d <- dados2() |>
@@ -486,6 +687,210 @@ output$idade2 <- renderPlotly({
                                    yanchor = "bottom", showarrow = FALSE,
                                    text = paste0(input$local_sx, " · ", input$anoref2),
                                    font = list(size = 22, color = FGV[["azul"]]))))
+})
+
+# ---------------- ABA 2 · TESTES ESTATÍSTICOS ----------------
+# Conforme o livro (caps. 4 e 5): qui-quadrado, resíduos de Pearson (O - E)/sqrt(E) com corte
+# em ±1,96 e alternativa quando há frequência esperada < 5
+# (aderência: p por simulação; homogeneidade/independência: teste exato de Fisher).
+GRUPO_ROT <- c("0–14", "15–29", "30–59", "60+")
+grupo_etario <- function(f) factor(case_when(f %in% FAIXAS[1:3] ~ "0–14", f %in% FAIXAS[4:6] ~ "15–29",
+                                             f %in% FAIXAS[7:12] ~ "30–59", TRUE ~ "60+"), levels = GRUPO_ROT)
+fmt_p <- function(p) if (p < 0.001) "< 0,001" else fn(p, 3)
+sinal <- function(x, d = 1) paste0(ifelse(x > 0, "+", "−"), fn(abs(x), d))
+chip <- function(rot, val, cls = "") span(class = paste("teste-chip", cls), span(class = "rot", rot), span(class = "val", val))
+lista_cel <- function(r) paste0("<b>", names(r), " (", sinal(r), ")</b>", collapse = ", ")
+
+# teste de associação em tabela 2 × k (linhas × grupos etários)
+teste_tabela <- function(tab) {
+  tab <- tab[rowSums(tab) > 0, colSums(tab) > 0, drop = FALSE]
+  validate(need(nrow(tab) == 2 && ncol(tab) >= 2, "Óbitos insuficientes para o teste com estes filtros."))
+  x <- suppressWarnings(chisq.test(tab, correct = FALSE))
+  fisher <- any(x$expected < 5)
+  p <- if (fisher) fisher.test(tab, simulate.p.value = TRUE, B = 1e4)$p.value else x$p.value
+  list(tab = tab, x = x, p = p, fisher = fisher, res = x$residuals)
+}
+
+info_teste <- function(h0, contexto, chips) tagList(
+  div(class = "teste-h0", HTML(paste0("<b>H<sub>0</sub>:</b> ", h0))),
+  div(class = "teste-stats", chips),
+  div(class = "teste-contexto", contexto))
+
+FAIXA_CURTA <- setNames(c("<5", "5–9", "10–14", "15–19", "20–24", "25–29", "30–34", "35–39", "40–44",
+                          "45–49", "50–54", "55–59", "60–64", "65–69", "70–74", "75–79", "80+"), FAIXAS)
+COR_RES <- c(`Acima do esperado` = FGV[["azul"]], `Dentro do esperado` = FGV[["prata"]],
+             `Abaixo do esperado` = FGV[["claro"]])
+classe_res <- function(r) factor(ifelse(r > 1.96, "Acima do esperado", ifelse(r < -1.96, "Abaixo do esperado",
+                                        "Dentro do esperado")), levels = names(COR_RES))
+# no gráfico e na leitura, a mensagem de dados insuficientes aparece só uma vez (no topo do cartão)
+quieto <- function(f) { r <- tryCatch(f(), shiny.silent.error = function(e) NULL); req(r) }
+conclusao <- function(p, sim, nao) paste0("<b>", if (p < 0.05) "Rejeita-se H<sub>0</sub>:" else
+                                            "Não se rejeita H<sub>0</sub>:", "</b> ", if (p < 0.05) sim else nao)
+
+# barras de resíduos de Pearson (uma série), coloridas pela faixa de ±1,96
+grafico_residuos <- function(df, tick = 11, angulo = "auto") {
+  # df: Categoria (eixo x, já ordenada), res, hover
+  lim <- max(2.5, abs(df$res)) * 1.15
+  df$Grupo <- classe_res(df$res)
+  plot_ly(df, x = ~Categoria, y = ~res, color = ~Grupo, colors = COR_RES, type = "bar",
+          customdata = ~hover, hovertemplate = "%{customdata}<extra></extra>") |>
+    estilo(legenda = FALSE, bargap = 0.25,
+           margin = list(l = 10, r = 10, t = 46, b = 10),
+           xaxis = eixo(showgrid = FALSE, tickangle = angulo, categoryorder = "array",
+                        categoryarray = levels(df$Categoria),
+                        tickfont = list(size = tick, color = FGV[["cinza"]])),
+           yaxis = eixo(range = c(-lim, lim), title = list(text = "Resíduo", font = list(size = 11)),
+                        tickfont = list(size = 10, color = FGV[["cinza"]])),
+           shapes = list(
+             list(type = "rect", xref = "paper", x0 = 0, x1 = 1, y0 = -1.96, y1 = 1.96,
+                  fillcolor = "rgba(201,234,255,0.35)", line = list(width = 0), layer = "below"),
+             list(type = "line", xref = "paper", x0 = 0, x1 = 1, y0 = 0, y1 = 0,
+                  line = list(color = FGV[["linha"]], width = 1))))
+}
+
+# ---- Teste 1 · Aderência: óbitos das UFs × população ----
+t1 <- reactive({
+  d <- dados2() |> filter(Nivel == "UF", Ano == input$anoref2) |> arrange(Codigo_local)
+  req(nrow(d) == 27, sum(d$Obitos) > 0)
+  pr <- d$Populacao / sum(d$Populacao)
+  x <- suppressWarnings(chisq.test(d$Obitos, p = pr))
+  sim <- any(x$expected < 5)
+  if (sim) x$p.value <- chisq.test(d$Obitos, p = pr, simulate.p.value = TRUE, B = 1e4)$p.value
+  list(d = d, x = x, sim = sim, res = setNames(as.numeric(x$residuals), d$sigla))
+})
+
+output$t1_info <- renderUI({
+  r <- t1()
+  info_teste("os óbitos se distribuem entre as UFs na mesma proporção da população",
+             paste0(input$anoref2, " · Sexo: ", input$sexo2, " · ",
+                    if (input$faixa2 == "Total") "todas as idades" else input$faixa2),
+             tagList(chip("χ²", fn(r$x$statistic, 1)), chip("gl", r$x$parameter),
+                     chip(if (r$sim) "p (simulação)" else "p", fmt_p(r$x$p.value),
+                          if (r$x$p.value < 0.05) "sig" else "ns"),
+                     chip("óbitos", fn(sum(r$d$Obitos)))))
+})
+
+output$t1_res <- renderPlotly({
+  r <- t1()
+  df <- r$d |> mutate(res = r$res[sigla], esp = as.numeric(r$x$expected),
+                      hover = paste0("<b>", Nome_local, "</b><br>Observado: ", fn(Obitos),
+                                     "<br>Esperado: ", fn(esp, 1), "<br>Resíduo: <b>", sinal(res, 2), "</b>")) |>
+    arrange(desc(res)) |> mutate(Categoria = factor(sigla, levels = sigla))
+  grafico_residuos(df, tick = 9, angulo = -90)
+})
+
+output$t1_leitura <- renderUI({
+  r <- t1(); res <- sort(r$res, decreasing = TRUE)
+  acima <- res[res > 1.96]; abaixo <- sort(res[res < -1.96])
+  top <- function(v) paste0(length(v), if (length(v) == 1) " UF" else " UFs", ", com destaque para ",
+                            lista_cel(head(v, 3)))
+  txt <- conclusao(r$x$p.value,
+    paste0("os óbitos não acompanham a população.",
+           if (length(acima)) paste0(" Acima do esperado: ", top(acima), ".") else "",
+           if (length(abaixo)) paste0(" Abaixo: ", top(abaixo), ".") else ""),
+    "os óbitos acompanham a população das UFs.")
+  div(class = "teste-leitura", HTML(txt))
+})
+
+# ---- Teste 2 · Homogeneidade: perfil etário (faixas de 5 anos) no ano inicial × final do período ----
+t2 <- reactive({
+  a1 <- input$anos2[1]; a2 <- input$anos2[2]
+  validate(need(a2 > a1, "Escolha um período com pelo menos dois anos."))
+  per <- as.character(c(a1, a2))
+  d <- nac |> filter(Nome_local == input$local_sx, Sexo == input$sexo2, Faixa_etaria != "Total",
+                     Ano %in% c(a1, a2)) |>
+    mutate(P = factor(as.character(Ano), levels = per),
+           G = factor(FAIXA_CURTA[as.character(Faixa_etaria)], levels = FAIXA_CURTA)) |>
+    count(P, G, wt = Obitos, .drop = FALSE)
+  tab <- xtabs(n ~ P + G, d); tab <- matrix(tab, nrow = 2, dimnames = dimnames(tab))
+  c(teste_tabela(tab), list(per = per))
+})
+
+output$t2_info <- renderUI({
+  r <- t2()
+  info_teste("a distribuição dos óbitos por faixa etária é a mesma nos dois anos",
+             paste0(input$local_sx, " · ", r$per[1], " × ", r$per[2], " · Sexo: ", input$sexo2),
+             tagList(if (r$fisher) chip("teste", "Fisher (exato)") else chip("χ²", fn(r$x$statistic, 1)),
+                     chip("gl", r$x$parameter),
+                     chip("p", fmt_p(r$p), if (r$p < 0.05) "sig" else "ns")))
+})
+
+output$t2_res <- renderPlotly({
+  r <- quieto(t2)
+  pc <- prop.table(r$tab, 1); cats <- colnames(r$tab)
+  df <- tibble(Categoria = factor(cats, levels = cats), res = as.numeric(r$res[2, ]),
+               hover = paste0("<b>", cats, " anos</b><br>", r$per[1], ": ", pct(pc[1, ]), " dos óbitos (",
+                              fn(r$tab[1, ]), ")<br>", r$per[2], ": ", pct(pc[2, ]), " dos óbitos (",
+                              fn(r$tab[2, ]), ")<br>Esperado em ", r$per[2], ": ", fn(r$x$expected[2, ], 1),
+                              "<br>Resíduo: <b>", sinal(res, 2), "</b>"))
+  grafico_residuos(df, tick = 9, angulo = -90)
+})
+
+output$t2_leitura <- renderUI({
+  r <- quieto(t2)
+  rf <- r$res[2, ]
+  acima <- sort(rf[rf > 1.96], decreasing = TRUE); abaixo <- sort(rf[rf < -1.96])
+  txt <- conclusao(r$p,
+    paste0("o perfil etário mudou entre ", r$per[1], " e ", r$per[2], ".",
+           if (length(acima)) paste0(" Em ", r$per[2], ", mais óbitos que o esperado em ", lista_cel(head(acima, 3))) else "",
+           if (length(acima) && length(abaixo)) "; menos em " else if (length(abaixo)) paste0(" Em ", r$per[2], ", menos em ") else "",
+           if (length(abaixo)) lista_cel(head(abaixo, 3)) else "", "."),
+    paste0("o perfil etário é parecido em ", r$per[1], " e ", r$per[2], "."))
+  div(class = "teste-leitura", HTML(txt))
+})
+
+# ---- Teste 3 · Independência: sexo × grupo etário ----
+t3 <- reactive({
+  d <- nac |> filter(Nome_local == input$local_sx, Sexo != "Total", Faixa_etaria != "Total",
+                     Ano >= input$anos2[1], Ano <= input$anos2[2]) |>
+    mutate(S = factor(as.character(Sexo), levels = c("Masculino", "Feminino")), G = grupo_etario(Faixa_etaria)) |>
+    count(S, G, wt = Obitos, .drop = FALSE)
+  tab <- xtabs(n ~ S + G, d); tab <- matrix(tab, nrow = 2, dimnames = dimnames(tab))
+  teste_tabela(tab)
+})
+
+output$t3_info <- renderUI({
+  r <- t3()
+  info_teste("homens e mulheres têm a mesma distribuição dos óbitos por idade",
+             paste0(input$local_sx, " · ", input$anos2[1], "–", input$anos2[2]),
+             tagList(if (r$fisher) chip("teste", "Fisher (exato)") else chip("χ²", fn(r$x$statistic, 1)),
+                     chip("gl", r$x$parameter),
+                     chip("p", fmt_p(r$p), if (r$p < 0.05) "sig" else "ns")))
+})
+
+# gráfico simples: % dos óbitos de cada sexo em cada grupo etário
+output$t3_res <- renderPlotly({
+  r <- quieto(t3)
+  pc <- prop.table(r$tab, 1)
+  df <- expand.grid(S = rownames(r$tab), G = colnames(r$tab), stringsAsFactors = FALSE) |>
+    mutate(p = pc[cbind(S, G)], n = r$tab[cbind(S, G)],
+           hover = paste0("<b>", G, " anos</b> · ", S, "<br>", pct(p), " dos óbitos (", fn(n), ")"),
+           S = factor(S, levels = c("Masculino", "Feminino")), G = factor(G, levels = colnames(r$tab)))
+  plot_ly(df, x = ~G, y = ~p * 100, color = ~S, colors = COR_SEXO[c("Masculino", "Feminino")], type = "bar",
+          text = ~pct(p, 0), textposition = "outside", cliponaxis = FALSE,
+          textfont = list(size = 10, color = FGV[["cinza"]]),
+          customdata = ~hover, hovertemplate = "%{customdata}<extra></extra>") |>
+    estilo(barmode = "group", bargap = 0.3, bargroupgap = 0.08,
+           margin = list(l = 10, r = 10, t = 10, b = 10),
+           legend = list(orientation = "h", x = 0, y = 1.02, yanchor = "bottom", font = list(size = 11)),
+           xaxis = eixo(showgrid = FALSE, tickfont = list(size = 11, color = FGV[["cinza"]])),
+           yaxis = eixo(range = c(0, max(df$p) * 100 * 1.2), ticksuffix = "%",
+                        title = list(text = "% dos óbitos do sexo", font = list(size = 11)),
+                        tickfont = list(size = 10, color = FGV[["cinza"]])))
+})
+
+output$t3_leitura <- renderUI({
+  r <- quieto(t3)
+  pc <- prop.table(r$tab, 1)
+  dif <- pc["Feminino", ] - pc["Masculino", ]
+  f <- names(which.max(dif)); m <- names(which.min(dif))
+  txt <- conclusao(r$p,
+    paste0("a idade dos óbitos é diferente entre homens e mulheres. ",
+           "Mulheres têm mais óbitos com <b>", f, " anos</b> (", pct(pc["Feminino", f], 0), " contra ",
+           pct(pc["Masculino", f], 0), " dos homens); homens, com <b>", m, " anos</b> (",
+           pct(pc["Masculino", m], 0), " contra ", pct(pc["Feminino", m], 0), ")."),
+    "homens e mulheres têm distribuição parecida dos óbitos por idade.")
+  div(class = "teste-leitura", HTML(txt))
 })
 
 # ---------------- ABA 3 ----------------
